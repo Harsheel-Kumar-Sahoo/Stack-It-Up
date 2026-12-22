@@ -24,34 +24,31 @@ function puzzle(n = 4) {
    return Array.from({ length: n }, (_, i) => { let c = [Math.random() * 4 | 0, Math.random() * 4 | 0, ...sides.map(x => x[i])]; for (let j = 0; j < 9; j++)c = turn(c, Object.keys(TURN)[Math.random() * 4 | 0]); return c })
 }
 const ALL = (() => { const seen = new Map(), q = [[0, 1, 2, 3, 4, 5]]; while (q.length) { const p = q.pop(), k = p.join(''); if (!seen.has(k)) { seen.set(k, p); for (const d in TURN) q.push(turn(p, d)) } } return [...seen.values()] })();
-// Even rule: on each side, shape counts differ by at most 1 (for 4 cubes: all different).
+// Each side must show four different colours or shapes.
 function solve(cubes) {
-   const n = cubes.length, q = n / 4 | 0, r = n % 4, out = [], cnt = [0, 1, 2, 3].map(() => [0, 0, 0, 0]), big = [0, 0, 0, 0], max = q + (r ? 1 : 0); let nodes = 0;
+   const out = [], used = [0, 1, 2, 3].map(() => new Set());
    const go = i => {
-      if (i == n) return true; for (const p of [...ALL].sort(() => Math.random() - .5)) {
-         if (++nodes > 600000) return false; const c = p.map(j => cubes[i][j]), b = c.slice(2);
-         if (b.some((v, s) => cnt[s][v] + 1 > max || (r && cnt[s][v] == q && big[s] == r))) continue; out[i] = c; b.forEach((v, s) => { if (++cnt[s][v] > q && r) big[s]++ }); if (go(i + 1)) return true; b.forEach((v, s) => { if (cnt[s][v]-- > q && r) big[s]-- })
-      } return false
+      if (i == cubes.length) return true;
+      for (const p of [...ALL].sort(() => Math.random() - .5)) {
+         const c = p.map(j => cubes[i][j]), b = c.slice(2);
+         if (b.some((v, s) => used[s].has(v))) continue;
+         out[i] = c; b.forEach((v, s) => used[s].add(v));
+         if (go(i + 1)) return true;
+         b.forEach((v, s) => used[s].delete(v))
+      }
+      return false
    };
-   if (n <= 6) return go(0) ? out : null;
-   /* Big towers: keep improving one cube at a time until every side is even */
-   const cur = cubes.map(c => [...c]), have = [0, 1, 2, 3].map(s => [0, 1, 2, 3].map(v => cur.filter(c => c[s + 2] == v).length));
-   const even = () => have.every(h => Math.max(...h) - Math.min(...h) <= (r ? 1 : 0));
-   for (let t = 0; t < 200000; t++) {
-      if (even()) return cur; const i = Math.random() * n | 0; cur[i].slice(2).forEach((v, s) => have[s][v]--); let best = 1e9, pick;
-      for (const p of ALL) { const c = p.map(j => cubes[i][j]), cost = c.slice(2).reduce((a, v, s) => a + 2 * have[s][v] + 1, 0) + Math.random() * (t % 500 < 20 ? 20 : .5); if (cost < best) { best = cost; pick = c } }
-      cur[i] = pick; pick.slice(2).forEach((v, s) => have[s][v]++)
-   } return null
+   return go(0) ? out : null
 }
-const sideOk = (cubes, stack, s) => { if (stack.length != cubes.length) return false; const c = [0, 0, 0, 0]; stack.forEach(i => c[cubes[i][s + 2]]++); const t = cubes.length < 4 ? c.filter(x => x) : c; return Math.max(...t) - (cubes.length < 4 ? 1 : Math.min(...t)) <= (cubes.length < 4 ? 0 : 1) };
+const sideOk = (cubes, stack, s) => stack.length == 4 && new Set(stack.map(i => cubes[i][s + 2])).size == 4;
 
 /* One tower component used by every activity. stack lists cube numbers from bottom to top. */
 function Tower(root, o) {
-   const k = o.kit || BOOK; let cubes, stack, hist, turns, sel = null; const start = () => { cubes = o.cubes.map(c => [...c]); stack = [...(o.stack || [])]; hist = []; turns = 0 }; start(); const N = cubes.length, Z = N > 4 ? .6 : 1, H = N > 4 ? Math.round((N * 78 + 200) * Z) : 440;
-   root.innerHTML = `<div class="lab"><div><div class="stage"><div class="inner" style="height:${H}px"><div class="scene" style="top:${N > 4 ? H - 150 * Z : 220}px;transform:scale(${Z}) rotateX(-22deg) rotateY(-32deg)"><div class="floor"></div><div class="spin"></div></div></div></div><div class="turns">
+   const k = o.kit || BOOK; let cubes, stack, hist, turns; const start = () => { cubes = o.cubes.map(c => [...c]); stack = [...(o.stack || [])]; hist = []; turns = 0 }; start();
+   root.innerHTML = `<div class="lab"><div><div class="stage"><div class="inner" style="height:440px"><div class="scene" style="top:220px"><div class="floor"></div><div class="spin"></div></div></div></div><div class="turns">
  <button class="btn" data-a="ccw">${svg(I.ccw)}Anticlockwise</button><button class="btn" data-a="cw">${svg(I.cw)}Clockwise</button></div></div>
  <div><h3>What to do</h3><p>${o.help || 'Drag a cube onto the floor, or tap it. Tap a cube in the tower to turn it.'}</p><div class="tray"></div><p class="msg" role="status"></p><div class="sides"></div>
- ${N > 4 ? '<button class="btn alt" data-a="all">Add all cubes</button>' : ''}<button class="btn" data-a="undo">Go back one step</button><button class="btn" data-a="reset">Restart</button></div></div>`;
+ <button class="btn" data-a="undo">Go back one step</button><button class="btn" data-a="reset">Restart</button></div></div>`;
    const spin = $('.spin', root), msg = $('.msg', root), stage = $('.stage', root);
    const anim = (e, from) => { e.style.transition = 'none'; e.style.transform += ' ' + from; e.offsetWidth; e.style.transition = 'transform .5s'; e.style.transform = e.style.transform.replace(' ' + from, '') };
    function render(note) {
@@ -74,8 +71,8 @@ function Tower(root, o) {
       const show = o.show ? o.show() : [0, 1, 2, 3]; let done = 0;
       $('.sides', root).innerHTML = SIDES.map((t, s) => {
          if (!show.includes(s)) return `<div class="side">${t}<br>Locked</div>`; const ok = sideOk(cubes, stack, s); done += ok;
-         const v = stack.map(n => cubes[n][s + 2]), over = k.n.filter((_, x) => v.filter(y => y == x).length > Math.ceil(N / 4));
-         return `<div class="side ${ok ? 'ok' : ''}">${t}<div class="${N > 4 ? 'mini' : ''}">${[...v].reverse().map(x => sq(k, x)).join('')}</div>${N > 4 ? `<small>${k.n.map((m, x) => m + ' ' + v.filter(y => y == x).length).join(', ')}</small><br>` : ''}<small>${ok ? 'Ready' : over.length ? 'Too many: ' + over.join(', ') : 'Keep building'}</small></div>`
+         const v = stack.map(n => cubes[n][s + 2]), over = k.n.filter((_, x) => v.filter(y => y == x).length > 1);
+         return `<div class="side ${ok ? 'ok' : ''}">${t}<div>${[...v].reverse().map(x => sq(k, x)).join('')}</div><small>${ok ? 'Ready' : over.length ? 'Too many: ' + over.join(', ') : 'Keep building'}</small></div>`
       }).join('');
       msg.textContent = `${note || ''} ${done} of ${show.length} sides solved.`; msg.className = 'msg ' + (done == show.length ? 'ok-t' : '');
       $('[data-a=undo]', root).disabled = !hist.length; o.on && o.on({ cubes, stack, done, turns, all: done == show.length })
@@ -83,7 +80,7 @@ function Tower(root, o) {
    const save = () => hist.push(JSON.stringify([cubes, stack]));
    function add(n) { save(); stack.push(n); render(`Cube ${n + 1} added.`) }
    function open(n) {
-      sel = n; const d = $('#dlg'), c = cubes[n], B = (x, t) => `<button class="btn" data-t="${x}" aria-label="Turn ${x}">${svg(I[x])}${t}</button>`;
+      const d = $('#dlg'), c = cubes[n], B = (x, t) => `<button class="btn" data-t="${x}" aria-label="Turn ${x}">${svg(I[x])}${t}</button>`;
       d.innerHTML = `<h2>Turn cube ${n + 1}</h2><div class="pad"><span></span>${B('up', 'Up')}<span></span>${B('left', 'Left')}<div>Front${sq(k, c[2])}</div>${B('right', 'Right')}<span></span>${B('down', 'Down')}<span></span></div>
   <div class="sides">${['Top', 'Bottom', 'Right', 'Back', 'Left'].map((t, i) => `<div>${t}${sq(k, c[[0, 1, 3, 4, 5][i]])}</div>`).join('')}</div>
   <button class="btn" data-m="1">Move higher</button><button class="btn" data-m="-1">Move lower</button><button class="btn" data-m="0">Take out</button><br><button class="btn alt" data-x>Done</button>`;
@@ -99,29 +96,28 @@ function Tower(root, o) {
    root.onclick = e => {
       const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
       if (a == 'cw' || a == 'ccw') { const d = a == 'cw' ? 'left' : 'right'; save(); cubes = cubes.map(c => turn(c, d)); render('Tower turned.'); anim(spin, FROM[d]) }
-      if (a == 'all') { save(); cubes.forEach((_, i) => stack.includes(i) || stack.push(i)); render('All cubes added.') }
       if (a == 'undo') { [cubes, stack] = JSON.parse(hist.pop()); render('Went back one step.') }
       if (a == 'reset') { start(); render('Started again.') }
    };
-   render(); const st = $('.stage', root); st.scrollTop = st.scrollHeight; return { render, get: () => ({ cubes, stack }), moveTop() { save(); stack.unshift(stack.pop()); render('Top cube moved to the bottom. Each side has the same colours, in a new order.') } }
+   render(); return { render, get: () => ({ cubes, stack }), moveTop() { save(); stack.unshift(stack.pop()); render('Top cube moved to the bottom. Each side has the same colours, in a new order.') } }
 }
 
 /* Colour the four cube nets */
 const POS = [[1, 2], [3, 2], [2, 2], [2, 3], [2, 4], [2, 1]];
-function Painter(root, k, use, size) {
-   let cubes, cur = 0; let N = 4; const blank = () => Array.from({ length: N }, () => Array(6).fill(null)); cubes = blank();
+function Painter(root, k, use) {
+   const blank = () => Array.from({ length: 4 }, () => Array(6).fill(null));
+   let cubes = blank(), cur = 0;
    const draw = note => {
-      root.innerHTML = `${size ? `<p><label><b>How many cubes? (1 to 40)</b> <input type="number" min="1" max="40" value="${N}" style="font:inherit;width:90px;padding:10px"></label></p>` : ''}<p>Pick a ${k === BOOK ? 'colour' : 'shape'}, then tap the squares.</p><div>${k.n.map((n, i) => `<button class="btn" data-p="${i}" aria-pressed="${i == cur}">${sq(k, i, 'span')}${n}</button>`).join('')}</div>
+      root.innerHTML = `<p>Pick a ${k === BOOK ? 'colour' : 'shape'}, then tap the squares.</p><div>${k.n.map((n, i) => `<button class="btn" data-p="${i}" aria-pressed="${i == cur}">${sq(k, i, 'span')}${n}</button>`).join('')}</div>
   <div class="nets">${cubes.map((c, n) => `<div><h3>Cube ${n + 1}</h3><div class="net">${c.map((v, f) => sq(k, v, 'button', `data-c="${n}" data-f="${f}" style-pos`).replace('style="', `style="grid-area:${POS[f][0]}/${POS[f][1]};`)).join('')}</div></div>`).join('')}</div>
   <button class="btn" data-fill>Fill for me</button><button class="btn" data-clear>Clear</button><button class="btn alt" data-use>Make my cubes</button><p class="msg" role="status">${note || ''}</p>`
    };
    root.onclick = e => {
       const b = e.target.closest('button'); if (!b) return; const d = b.dataset; let note = '';
-      if (d.p) cur = +d.p; else if (d.c) { cubes[d.c][d.f] = cur; note = `Cube ${+d.c + 1} painted ${k.n[cur]}.` } else if ('fill' in d) { cubes = puzzle(N); note = 'Cubes filled. A solution exists.' } else if ('clear' in d) cubes = blank();
+      if (d.p) cur = +d.p; else if (d.c) { cubes[d.c][d.f] = cur; note = `Cube ${+d.c + 1} painted ${k.n[cur]}.` } else if ('fill' in d) { cubes = puzzle(); note = 'Cubes filled. A solution exists.' } else if ('clear' in d) cubes = blank();
       else if ('use' in d) { const left = cubes.flat().filter(v => v == null).length; if (left) note = `${left} squares are still blank.`; else if (!solve(cubes)) note = 'I could not find a solution. Change some squares and try again.'; else return use(cubes) }
       draw(note); const same = d.c ? `[data-c="${d.c}"][data-f="${d.f}"]` : d.p ? `[data-p="${d.p}"]` : ''; same && $(same, root).focus()
    };
-   root.onchange = e => { if (e.target.type != 'number') return; N = Math.min(40, Math.max(1, Math.round(+e.target.value) || 4)); const old = cubes; cubes = blank().map((c, i) => old[i] || c); draw(`Now ${N} cubes.`) };
    draw()
 }
 
@@ -194,13 +190,13 @@ const PAGES = {
    try(m) {
       const h = location.hash.split('=')[1]; m.innerHTML = '<h1>Shape tower</h1><div></div>'; const box = m.lastChild;
       const play = cubes => {
-         const code = cubes.flat().join(''), N = cubes.length, url = location.href.split('#')[0] + '#try=' + code; box.onclick = box.onchange = null;
-         box.innerHTML = `<p>${N < 4 ? 'Each side needs all different shapes.' : N == 4 ? 'Each side needs four different shapes.' : 'On each side, use the four shapes as equally as you can. Counts may differ by only 1.'} Send the link to another pair.</p><p><input readonly aria-label="Puzzle link" value="${url}" style="width:100%;padding:12px;font:inherit"></p><button class="btn alt">Copy link</button><a class="btn" href="#try" data-new>Make a new puzzle</a><div></div>`;
+         const code = cubes.flat().join(''), url = location.href.split('#')[0] + '#try=' + code; box.onclick = null;
+         box.innerHTML = `<p>Each side needs four different shapes. Send the link to another pair.</p><p><input readonly aria-label="Puzzle link" value="${url}" style="width:100%;padding:12px;font:inherit"></p><button class="btn alt">Copy link</button><a class="btn" href="#try" data-new>Make a new puzzle</a><div></div>`;
          $('button', box).onclick = e => { const b = e.currentTarget; $('input', box).select(); navigator.clipboard?.writeText(url).then(() => b.textContent = 'Copied', () => b.textContent = 'Copy the selected link') };
          $('[data-new]', box).onclick = () => { if (location.hash == '#try') setTimeout(route) };
          Tower(box.lastElementChild, { kit: MINE, cubes })
       };
-      if (/^([0-3]{6}){1,40}$/.test(h || '')) play(h.match(/.{6}/g).map(x => [...x].map(Number))); else Painter(box, MINE, play, true)
+      if (/^([0-3]{6}){4}$/.test(h || '')) play(h.match(/.{6}/g).map(x => [...x].map(Number))); else Painter(box, MINE, play)
    },
    downloads(m) { m.innerHTML = `<h1>Downloads</h1><div class="cards">${[['stack-it-up-chapter.pdf', 'Chapter PDF', 'The full chapter'], ['cube-net-template.pdf', 'Cube net template', 'Print, colour, cut and fold']].map(f => `<a class="card" href="downloads/${f[0]}" download><h2>${svg(I.downloads)} ${f[1]}</h2>${f[2]}</a>`).join('')}</div>` }
 };
